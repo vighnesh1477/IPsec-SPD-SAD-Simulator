@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IPsec SPD & SAD Simulation</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        /* ===== RESET & BASE ===== */
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0d1117;
+            --bg-secondary: #161b22;
+            --bg-tertiary: #1c2333;
+            --border: #30363d;
+            --border-light: #3d4450;
+            --text-primary: #e6edf3;
+            --text-secondary: #8b949e;
+            --text-muted: #484f58;
+            --accent: #00d4aa;
+            --accent-dim: rgba(0, 212, 170, 0.12);
+            --accent-glow: rgba(0, 212, 170, 0.4);
+            --allow: #22c55e;
+            --allow-dim: rgba(34, 197, 94, 0.12);
+            --protect: #f59e0b;
+            --protect-dim: rgba(245, 158, 11, 0.12);
+            --block: #ef4444;
+            --block-dim: rgba(239, 68, 68, 0.12);
+            --info: #38bdf8;
+            --info-dim: rgba(56, 189, 248, 0.12);
+            --font-display: 'Space Grotesk', sans-serif;
+            --font-body: 'DM Sans', sans-serif;
+            --radius: 12px;
+            --radius-sm: 8px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.3);
+            --shadow-lg: 0 8px 40px rgba(0,0,0,0.4);
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        /* ===== ANIMATED BACKGROUND ===== */
+        .bg-blob {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(120px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .bg-blob-1 {
+            width: 500px;
+            height: 500px;
+            background: rgba(0, 212, 170, 0.08);
+            top: -150px;
+            left: -100px;
+            animation: blobFloat1 25s ease-in-out infinite;
+        }
+
+        .bg-blob-2 {
+            width: 400px;
+            height: 400px;
+            background: rgba(245, 158, 11, 0.06);
+            bottom: -100px;
+            right: -80px;
+            animation: blobFloat2 30s ease-in-out infinite;
+        }
+
+        .bg-blob-3 {
+            width: 350px;
+            height: 350px;
+            background: rgba(56, 189, 248, 0.05);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            animation: blobFloat3 20s ease-in-out infinite;
+        }
+
+        @keyframes blobFloat1 {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(80px, 60px) scale(1.1); }
+            66% { transform: translate(-40px, 100px) scale(0.95); }
+        }
+
+        @keyframes blobFloat2 {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(-60px, -80px) scale(1.05); }
+            66% { transform: translate(50px, -40px) scale(0.9); }
+        }
+
+        @keyframes blobFloat3 {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); }
+            50% { transform: translate(-50%, -50%) scale(1.15); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .bg-blob { animation: none !important; }
+            .pulse, .glow-pulse { animation: none !important; }
+            * { transition-duration: 0.01ms !important; }
+        }
+
+        /* ===== HEADER ===== */
+        header {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            padding: 40px 24px 20px;
+        }
+
+        header h1 {
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: clamp(28px, 5vw, 44px);
+            letter-spacing: -1px;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        header h1 span {
+            color: var(--accent);
+        }
+
+        header p {
+            font-size: 16px;
+            color: var(--text-secondary);
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        /* ===== MAIN CONTAINER ===== */
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 16px 24px 40px;
+        }
+
+        /* ===== MAIN GRID: 3 COLUMNS + ARROWS ===== */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 280px 48px 1fr 48px 280px;
+            gap: 0;
+            align-items: start;
+            margin-bottom: 24px;
+        }
+
+        /* ===== FLOW ARROWS BETWEEN PANELS ===== */
+        .flow-arrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding-top: 60px;
+            color: var(--text-muted);
+            font-size: 20px;
+            transition: all 0.5s ease;
+            opacity: 0.4;
+        }
+
+        .flow-arrow.active {
+            color: var(--accent);
+            opacity: 1;
+            animation: arrowPulse 1s ease-in-out infinite;
+        }
+
+        .flow-arrow.reverse {
+            color: var(--text-muted);
+            opacity: 0.4;
+        }
+
+        .flow-arrow.reverse.active {
+            color: var(--protect);
+            animation: arrowPulse 1s ease-in-out infinite;
+        }
+
+        @keyframes arrowPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+
+        /* ===== CARD (shared panel style) ===== */
+        .card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            transition: border-color 0.4s ease, box-shadow 0.4s ease;
+        }
+
+        .card-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-header .icon-box {
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            flex-shrink: 0;
+        }
+
+        .card-header h2 {
+            font-family: var(--font-display);
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+
+        .card-header .subtitle {
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-weight: 400;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card-body {
+            padding: 16px 20px;
+        }
+
+        /* ===== SPD PANEL ===== */
+        .spd-panel .icon-box {
+            background: var(--protect-dim);
+            color: var(--protect);
+        }
+
+        .spd-panel.active-panel {
+            border-color: var(--protect);
+            box-shadow: 0 0 30px rgba(245, 158, 11, 0.15);
+        }
+
+        /* ===== SAD PANEL ===== */
+        .sad-panel .icon-box {
+            background: var(--info-dim);
+            color: var(--info);
+        }
+
+        .sad-panel.active-panel {
+            border-color: var(--info);
+            box-shadow: 0 0 30px rgba(56, 189, 248, 0.15);
+        }
+
+        /* ===== TABLES ===== */
+        .data-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 13px;
+        }
+
+        .data-table thead th {
+            text-align: left;
+            padding: 8px 12px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            color: var(--text-secondary);
+            border-bottom: 1px solid var(--border);
+            background: var(--bg-tertiary);
+        }
+
+        .data-table thead th:first-child {
+            border-radius: var(--radius-sm) 0 0 0;
+        }
+
+        .data-table thead th:last-child {
+            border-radius: 0 var(--radius-sm) 0 0;
+        }
+
+        .data-table tbody td {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            transition: all 0.4s ease;
+            font-family: 'Space Grotesk', monospace;
+        }
+
+        .data-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .data-table tbody tr {
+            transition: all 0.4s ease;
+            border-radius: var(--radius-sm);
+        }
+
+        .data-table tbody tr.highlight-row td {
+            background: rgba(245, 158, 11, 0.08);
+        }
+
+        .data-table tbody tr.highlight-row-sad td {
+            background: rgba(56, 189, 248, 0.08);
+        }
+
+        .data-table tbody tr.glow-protect td {
+            box-shadow: inset 0 0 20px rgba(245, 158, 11, 0.15);
+        }
+
+        .data-table tbody tr.glow-info td {
+            box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.15);
+        }
+
+        /* ===== ACTION BADGES ===== */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            font-family: var(--font-body);
+        }
+
+        .badge-allow {
+            background: var(--allow-dim);
+            color: var(--allow);
+            border: 1px solid rgba(34, 197, 94, 0.25);
+        }
+
+        .badge-protect {
+            background: var(--protect-dim);
+            color: var(--protect);
+            border: 1px solid rgba(245, 158, 11, 0.25);
+        }
+
+        .badge-block {
+            background: var(--block-dim);
+            color: var(--block);
+            border: 1px solid rgba(239, 68, 68, 0.25);
+        }
+
+        /* ===== ADD RULE FORMS ===== */
+        .add-rule-form {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+        }
+
+        .add-rule-form h3 {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 10px;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .form-row input,
+        .form-row select {
+            flex: 1;
+            min-width: 0;
+            padding: 7px 10px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-family: var(--font-body);
+            outline: none;
+            transition: border-color 0.3s ease;
+        }
+
+        .form-row input:focus,
+        .form-row select:focus {
+            border-color: var(--accent);
+        }
+
+        .form-row select {
+            cursor: pointer;
+            appearance: none;
+            padding-right: 24px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 8px center;
+        }
+
+        .btn-add {
+            width: 100%;
+            padding: 7px;
+            background: var(--accent-dim);
+            border: 1px solid rgba(0, 212, 170, 0.25);
+            border-radius: var(--radius-sm);
+            color: var(--accent);
+            font-size: 12px;
+            font-weight: 600;
+            font-family: var(--font-body);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-add:hover {
+            background: rgba(0, 212, 170, 0.2);
+            border-color: var(--accent);
+        }
+
+        /* ===== CENTER PANEL (Packet Simulation) ===== */
+        .sim-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* --- Input Section --- */
+        .input-section {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .input-group.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .input-group label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .input-group input {
+            padding: 10px 14px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 14px;
+            font-family: 'Space Grotesk', monospace;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .input-group input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-dim);
+        }
+
+        .input-group input:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .input-error {
+            font-size: 11px;
+            color: var(--block);
+            min-height: 16px;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .input-error.visible {
+            opacity: 1;
+        }
+
+        /* --- Control Buttons --- */
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border-radius: var(--radius-sm);
+            font-size: 14px;
+            font-weight: 600;
+            font-family: var(--font-body);
+            cursor: pointer;
+            border: none;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .btn-start {
+            background: var(--accent);
+            color: var(--bg-primary);
+        }
+
+        .btn-start:not(:disabled):hover {
+            background: #00eabc;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 16px rgba(0, 212, 170, 0.3);
+        }
+
+        .btn-next {
+            background: transparent;
+            color: var(--accent);
+            border: 1px solid var(--accent);
+        }
+
+        .btn-next:not(:disabled):hover {
+            background: var(--accent-dim);
+            transform: translateY(-1px);
+        }
+
+        .btn-reset {
+            background: transparent;
+            color: var(--text-secondary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-reset:not(:disabled):hover {
+            border-color: var(--text-secondary);
+            color: var(--text-primary);
+            transform: translateY(-1px);
+        }
+
+        /* --- Flow Indicator --- */
+        .flow-indicator {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0;
+            padding: 12px 0;
+            overflow-x: auto;
+        }
+
+        .flow-step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            position: relative;
+            min-width: 70px;
+        }
+
+        .flow-step-circle {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 2px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            background: var(--bg-secondary);
+            transition: all 0.4s ease;
+            position: relative;
+            z-index: 2;
+        }
+
+        .flow-step-label {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            transition: color 0.4s ease;
+            white-space: nowrap;
+        }
+
+        .flow-step-connector {
+            width: 32px;
+            height: 2px;
+            background: var(--border);
+            margin-bottom: 22px;
+            transition: background 0.4s ease;
+            flex-shrink: 0;
+        }
+
+        .flow-step.completed .flow-step-circle {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--bg-primary);
+        }
+
+        .flow-step.completed .flow-step-label {
+            color: var(--accent);
+        }
+
+        .flow-step.completed + .flow-step-connector,
+        .flow-step-connector.completed {
+            background: var(--accent);
+        }
+
+        .flow-step.active .flow-step-circle {
+            border-color: var(--accent);
+            color: var(--accent);
+            animation: stepPulse 1.5s ease-in-out infinite;
+        }
+
+        .flow-step.active .flow-step-label {
+            color: var(--text-primary);
+        }
+
+        .flow-step.skipped .flow-step-circle {
+            border-color: var(--border);
+            color: var(--text-muted);
+            opacity: 0.3;
+        }
+
+        .flow-step.skipped .flow-step-label {
+            opacity: 0.3;
+        }
+
+        .flow-step.skipped + .flow-step-connector,
+        .flow-step-connector.skipped {
+            opacity: 0.2;
+        }
+
+        .flow-step.result-allow .flow-step-circle {
+            background: var(--allow);
+            border-color: var(--allow);
+            color: var(--bg-primary);
+        }
+
+        .flow-step.result-block .flow-step-circle {
+            background: var(--block);
+            border-color: var(--block);
+            color: white;
+        }
+
+        .flow-step.result-secure .flow-step-circle {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--bg-primary);
+        }
+
+        @keyframes stepPulse {
+            0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+            50% { box-shadow: 0 0 0 8px rgba(0, 212, 170, 0); }
+        }
+
+        /* --- Detail Card --- */
+        .detail-card {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 20px;
+            min-height: 120px;
+            transition: all 0.4s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .detail-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 3px;
+            height: 100%;
+            background: var(--accent);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        .detail-card.has-content::before {
+            opacity: 1;
+        }
+
+        .detail-card.status-allow::before { background: var(--allow); }
+        .detail-card.status-block::before { background: var(--block); }
+        .detail-card.status-protect::before { background: var(--protect); }
+        .detail-card.status-info::before { background: var(--info); }
+        .detail-card.status-accent::before { background: var(--accent); }
+
+        .detail-title {
+            font-family: var(--font-display);
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .detail-title .detail-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+        }
+
+        .detail-body {
+            font-size: 13px;
+            color: var(--text-secondary);
+            line-height: 1.7;
+        }
+
+        .detail-body .data-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .detail-body .data-label {
+            color: var(--text-muted);
+            min-width: 90px;
+            font-weight: 500;
+        }
+
+        .detail-body .data-value {
+            color: var(--text-primary);
+            font-family: 'Space Grotesk', monospace;
+            word-break: break-all;
+        }
+
+        .detail-body .data-value.encrypted {
+            color: var(--protect);
+        }
+
+        .encrypt-visual {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin: 12px 0;
+            flex-wrap: wrap;
+        }
+
+        .encrypt-box {
+            padding: 10px 16px;
+            border-radius: var(--radius-sm);
+            font-family: 'Space Grotesk', monospace;
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+        }
+
+        .encrypt-box.original {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .encrypt-box.encrypted {
+            background: var(--protect-dim);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+            color: var(--protect);
+        }
+
+        .encrypt-arrow-anim {
+            font-size: 20px;
+            color: var(--protect);
+            animation: encryptArrowBounce 1s ease-in-out infinite;
+        }
+
+        .encrypt-lock {
+            font-size: 24px;
+            color: var(--protect);
+            animation: lockSpin 2s ease-in-out infinite;
+        }
+
+        @keyframes encryptArrowBounce {
+            0%, 100% { transform: translateX(0); }
+            50% { transform: translateX(6px); }
+        }
+
+        @keyframes lockSpin {
+            0%, 100% { transform: rotate(0deg); }
+            25% { transform: rotate(-15deg); }
+            75% { transform: rotate(15deg); }
+        }
+
+        /* --- Encrypted Data Toggle --- */
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .toggle-switch {
+            position: relative;
+            width: 36px;
+            height: 20px;
+            cursor: pointer;
+        }
+
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .toggle-slider {
+            position: absolute;
+            inset: 0;
+            background: var(--border);
+            border-radius: 20px;
+            transition: all 0.3s ease;
+        }
+
+        .toggle-slider::before {
+            content: '';
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--text-primary);
+            top: 3px;
+            left: 3px;
+            transition: all 0.3s ease;
+        }
+
+        .toggle-switch input:checked + .toggle-slider {
+            background: var(--accent);
+        }
+
+        .toggle-switch input:checked + .toggle-slider::before {
+            transform: translateX(16px);
+        }
+
+        /* --- Idle State --- */
+        .idle-message {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 120px;
+            color: var(--text-muted);
+            gap: 8px;
+        }
+
+        .idle-message i {
+            font-size: 28px;
+            opacity: 0.5;
+        }
+
+        .idle-message span {
+            font-size: 13px;
+        }
+
+        /* ===== LOG CONSOLE ===== */
+        .log-section {
+            margin-top: 8px;
+        }
+
+        .log-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            padding: 0 4px;
+        }
+
+        .log-header i {
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+
+        .log-header span {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .log-console {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 14px 18px;
+            max-height: 220px;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.8;
+        }
+
+        .log-console::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .log-console::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .log-console::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .log-entry {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 4px 0;
+            opacity: 0;
+            animation: logFadeIn 0.4s ease forwards;
+        }
+
+        @keyframes logFadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .log-step-num {
+            color: var(--text-muted);
+            font-family: 'Space Grotesk', monospace;
+            font-size: 11px;
+            min-width: 24px;
+            padding-top: 2px;
+        }
+
+        .log-icon {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            flex-shrink: 0;
+        }
+
+        .log-icon.info {
+            background: var(--info-dim);
+            color: var(--info);
+        }
+
+        .log-icon.success {
+            background: var(--allow-dim);
+            color: var(--allow);
+        }
+
+        .log-icon.warning {
+            background: var(--protect-dim);
+            color: var(--protect);
+        }
+
+        .log-icon.error {
+            background: var(--block-dim);
+            color: var(--block);
+        }
+
+        .log-text {
+            color: var(--text-secondary);
+        }
+
+        .log-text strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .log-empty {
+            color: var(--text-muted);
+            font-style: italic;
+            font-size: 13px;
+            padding: 8px 0;
+        }
+
+        /* ===== TOAST NOTIFICATION ===== */
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            padding: 12px 18px;
+            border-radius: var(--radius-sm);
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: var(--shadow-lg);
+            animation: toastIn 0.4s ease, toastOut 0.4s ease 2.6s forwards;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .toast.error {
+            background: var(--block-dim);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--block);
+        }
+
+        @keyframes toastIn {
+            from { opacity: 0; transform: translateX(40px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes toastOut {
+            from { opacity: 1; transform: translateX(0); }
+            to { opacity: 0; transform: translateX(40px); }
+        }
+
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 1100px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+
+            .flow-arrow {
+                padding: 8px 0;
+                transform: rotate(90deg);
+                justify-self: center;
+            }
+
+            .flow-arrow.reverse {
+                transform: rotate(90deg);
+            }
+
+            .input-section {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 24px 16px 12px;
+            }
+
+            .container {
+                padding: 12px 16px 32px;
+            }
+
+            .controls {
+                flex-wrap: wrap;
+            }
+
+            .btn {
+                flex: 1;
+                justify-content: center;
+                min-width: 0;
+                padding: 10px 12px;
+                font-size: 13px;
+            }
+
+            .flow-step {
+                min-width: 50px;
+            }
+
+            .flow-step-connector {
+                width: 16px;
+            }
+
+            .flow-step-label {
+                font-size: 8px;
+            }
+        }
+
+        /* ===== FADE IN ON LOAD ===== */
+        .fade-in {
+            opacity: 0;
+            transform: translateY(12px);
+            animation: fadeInUp 0.6s ease forwards;
+        }
+
+        .fade-in:nth-child(2) { animation-delay: 0.1s; }
+        .fade-in:nth-child(3) { animation-delay: 0.2s; }
+        .fade-in:nth-child(4) { animation-delay: 0.3s; }
+
+        @keyframes fadeInUp {
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Animated background blobs -->
+    <div class="bg-blob bg-blob-1"></div>
+    <div class="bg-blob bg-blob-2"></div>
+    <div class="bg-blob bg-blob-3"></div>
+
+    <!-- Toast container for validation errors -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Header -->
+    <header>
+        <h1 class="fade-in">IPsec <span>SPD</span> & <span>SAD</span> Simulator</h1>
+        <p class="fade-in">Visualize how Security Policy Database and Security Association Database work together to protect network packets.</p>
+    </header>
+
+    <!-- Main Content -->
+    <div class="container">
+
+        <!-- Top Row: SPD | Arrow | Simulation | Arrow | SAD -->
+        <div class="main-grid">
+
+            <!-- SPD Panel -->
+            <div class="card spd-panel fade-in" id="spdPanel">
+                <div class="card-header">
+                    <div class="icon-box">
+                        <i class="fas fa-shield-halved"></i>
+                    </div>
+                    <div>
+                        <h2>SPD</h2>
+                        <div class="subtitle">Security Policy Database</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <table class="data-table" id="spdTable">
+                        <thead>
+                            <tr>
+                                <th>Destination IP</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="spdTableBody">
+                            <!-- Rendered by JS -->
+                        </tbody>
+                    </table>
+
+                    <!-- Add Rule Form -->
+                    <div class="add-rule-form">
+                        <h3>Add SPD Rule</h3>
+                        <div class="form-row">
+                            <input type="text" id="newSpdIp" placeholder="IP address" />
+                        </div>
+                        <div class="form-row">
+                            <select id="newSpdAction">
+                                <option value="PROTECT">PROTECT</option>
+                                <option value="ALLOW">ALLOW</option>
+                                <option value="BLOCK">BLOCK</option>
+                            </select>
+                            <button class="btn-add" onclick="addSpdRule()">
+                                <i class="fas fa-plus"></i> Add
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Arrow: Packet/Center → SPD -->
+            <div class="flow-arrow reverse" id="arrowToSpd">
+                <i class="fas fa-arrow-left"></i>
+            </div>
+
+            <!-- Center: Packet Simulation Panel -->
+            <div class="sim-panel fade-in" id="simPanel">
+
+                <!-- Packet Input Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="icon-box" style="background: var(--accent-dim); color: var(--accent);">
+                            <i class="fas fa-envelope"></i>
+                        </div>
+                        <div>
+                            <h2>Packet Input</h2>
+                            <div class="subtitle">Create a packet to simulate</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="input-section">
+                            <div class="input-group">
+                                <label for="destIp">Destination IP</label>
+                                <input type="text" id="destIp" placeholder="e.g. 192.168.1.1" />
+                                <div class="input-error" id="ipError">Please enter a valid IP address</div>
+                            </div>
+                            <div class="input-group">
+                                <label for="dataInput">Data Payload</label>
+                                <input type="text" id="dataInput" placeholder="e.g. HELLO" />
+                                <div class="input-error" id="dataError">Please enter some data</div>
+                            </div>
+                        </div>
+
+                        <!-- Controls -->
+                        <div class="controls" style="margin-top: 14px;">
+                            <button class="btn btn-start" id="btnStart" onclick="startSimulation()">
+                                <i class="fas fa-play"></i> Start Simulation
+                            </button>
+                            <button class="btn btn-next" id="btnNext" onclick="nextStep()" disabled>
+                                <i class="fas fa-forward-step"></i> Next Step
+                            </button>
+                            <button class="btn btn-reset" id="btnReset" onclick="resetSimulation()" disabled>
+                                <i class="fas fa-rotate-left"></i> Reset
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Flow Indicator -->
+                <div class="flow-indicator" id="flowIndicator">
+                    <!-- Rendered by JS -->
+                </div>
+
+                <!-- Detail Card -->
+                <div class="detail-card" id="detailCard">
+                    <div class="idle-message" id="idleMessage">
+                        <i class="fas fa-satellite-dish"></i>
+                        <span>Enter packet details and start the simulation</span>
+                    </div>
+                    <div id="detailContent" style="display:none;"></div>
+                </div>
+            </div>
+
+            <!-- Arrow: Center → SAD -->
+            <div class="flow-arrow" id="arrowToSad">
+                <i class="fas fa-arrow-right"></i>
+            </div>
+
+            <!-- SAD Panel -->
+            <div class="card sad-panel fade-in" id="sadPanel">
+                <div class="card-header">
+                    <div class="icon-box">
+                        <i class="fas fa-key"></i>
+                    </div>
+                    <div>
+                        <h2>SAD</h2>
+                        <div class="subtitle">Security Association Database</div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <table class="data-table" id="sadTable">
+                        <thead>
+                            <tr>
+                                <th>Destination IP</th>
+                                <th>Algorithm</th>
+                                <th>Key</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sadTableBody">
+                            <!-- Rendered by JS -->
+                        </tbody>
+                    </table>
+
+                    <!-- Add Rule Form -->
+                    <div class="add-rule-form">
+                        <h3>Add SAD Entry</h3>
+                        <div class="form-row">
+                            <input type="text" id="newSadIp" placeholder="IP address" />
+                        </div>
+                        <div class="form-row">
+                            <select id="newSadAlgo">
+                                <option value="AES">AES</option>
+                                <option value="3DES">3DES</option>
+                                <option value="ChaCha20">ChaCha20</option>
+                            </select>
+                            <input type="text" id="newSadKey" placeholder="Key" />
+                        </div>
+                        <div class="form-row">
+                            <button class="btn-add" onclick="addSadRule()">
+                                <i class="fas fa-plus"></i> Add Entry
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Log Console -->
+        <div class="log-section fade-in">
+            <div class="log-header">
+                <i class="fas fa-terminal"></i>
+                <span>Simulation Log</span>
+            </div>
+            <div class="log-console" id="logConsole">
+                <div class="log-empty">Waiting for simulation to start...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ============================================================
+         *  DATA: Security Policy Database & Security Association Database
+         * ============================================================ */
+        const SPD = {
+            "192.168.1.1": "PROTECT",
+            "192.168.1.2": "ALLOW",
+            "192.168.1.3": "BLOCK"
+        };
+
+        const SAD = {
+            "192.168.1.1": { algo: "AES", key: "12345" }
+        };
+
+        /* ============================================================
+         *  STATE VARIABLES
+         * ============================================================ */
+        let simulationState = 'idle'; // idle | running | complete
+        let steps = [];               // Dynamic step list built during simulation
+        let stepIndex = -1;           // Current step index (-1 = not started)
+        let destIP = '';
+        let dataText = '';
+        let encryptedData = '';
+        let spdAction = '';
+        let sadEntry = null;
+        let showEncrypted = false;    // Toggle for encrypted data visibility
+        let logCount = 0;             // Number of log entries
+
+        /* ============================================================
+         *  DOM REFERENCES
+         * ============================================================ */
+        const destIpInput = document.getElementById('destIp');
+        const dataInput = document.getElementById('dataInput');
+        const ipError = document.getElementById('ipError');
+        const dataError = document.getElementById('dataError');
+        const btnStart = document.getElementById('btnStart');
+        const btnNext = document.getElementById('btnNext');
+        const btnReset = document.getElementById('btnReset');
+        const spdTableBody = document.getElementById('spdTableBody');
+        const sadTableBody = document.getElementById('sadTableBody');
+        const flowIndicator = document.getElementById('flowIndicator');
+        const detailCard = document.getElementById('detailCard');
+        const idleMessage = document.getElementById('idleMessage');
+        const detailContent = document.getElementById('detailContent');
+        const logConsole = document.getElementById('logConsole');
+        const spdPanel = document.getElementById('spdPanel');
+        const sadPanel = document.getElementById('sadPanel');
+        const arrowToSpd = document.getElementById('arrowToSpd');
+        const arrowToSad = document.getElementById('arrowToSad');
+        const toastContainer = document.getElementById('toastContainer');
+
+        /* ============================================================
+         *  INITIALIZATION
+         * ============================================================ */
+        renderSPDTable();
+        renderSADTable();
+        renderFlowIndicator(getDefaultFlowSteps());
+
+        // Enter key triggers start
+        destIpInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && simulationState === 'idle') startSimulation();
+        });
+        dataInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && simulationState === 'idle') startSimulation();
+        });
+
+        /* ============================================================
+         *  RENDER TABLES
+         * ============================================================ */
+        function renderSPDTable() {
+            spdTableBody.innerHTML = '';
+            for (const ip in SPD) {
+                const action = SPD[ip];
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-ip', ip);
+                tr.innerHTML = `
+                    <td>${ip}</td>
+                    <td><span class="badge badge-${action.toLowerCase()}">${action}</span></td>
+                `;
+                spdTableBody.appendChild(tr);
+            }
+        }
+
+        function renderSADTable() {
+            sadTableBody.innerHTML = '';
+            for (const ip in SAD) {
+                const entry = SAD[ip];
+                const tr = document.createElement('tr');
+                tr.setAttribute('data-ip', ip);
+                tr.innerHTML = `
+                    <td>${ip}</td>
+                    <td>${entry.algo}</td>
+                    <td>${entry.key}</td>
+                `;
+                sadTableBody.appendChild(tr);
+            }
+        }
+
+        /* ============================================================
+         *  ADD RULE FUNCTIONS
+         * ============================================================ */
+        function addSpdRule() {
+            const ip = document.getElementById('newSpdIp').value.trim();
+            const action = document.getElementById('newSpdAction').value;
+
+            if (!ip) {
+                showToast('Please enter an IP address');
+                return;
+            }
+            if (SPD[ip]) {
+                showToast('Rule for this IP already exists');
+                return;
+            }
+
+            SPD[ip] = action;
+            renderSPDTable();
+            document.getElementById('newSpdIp').value = '';
+            showToast('SPD rule added successfully', 'success');
+        }
+
+        function addSadRule() {
+            const ip = document.getElementById('newSadIp').value.trim();
+            const algo = document.getElementById('newSadAlgo').value;
+            const key = document.getElementById('newSadKey').value.trim();
+
+            if (!ip) {
+                showToast('Please enter an IP address');
+                return;
+            }
+            if (!key) {
+                showToast('Please enter a key');
+                return;
+            }
+            if (SAD[ip]) {
+                showToast('SAD entry for this IP already exists');
+                return;
+            }
+
+            SAD[ip] = { algo: algo, key: key };
+            renderSADTable();
+            document.getElementById('newSadIp').value = '';
+            document.getElementById('newSadKey').value = '';
+            showToast('SAD entry added successfully', 'success');
+        }
+
+        /* ============================================================
+         *  FLOW INDICATOR
+         * ============================================================ */
+        function getDefaultFlowSteps() {
+            return [
+                { id: 'packet', label: 'Packet', icon: 'fa-envelope' },
+                { id: 'spd', label: 'SPD', icon: 'fa-shield-halved' },
+                { id: 'decision', label: 'Decision', icon: 'fa-code-branch' },
+                { id: 'sad', label: 'SAD', icon: 'fa-key' },
+                { id: 'encrypt', label: 'Encrypt', icon: 'fa-lock' },
+                { id: 'send', label: 'Send', icon: 'fa-paper-plane' }
+            ];
+        }
+
+        function renderFlowIndicator(flowSteps) {
+            flowIndicator.innerHTML = '';
+            flowSteps.forEach(function(step, i) {
+                // Step circle
+                const stepDiv = document.createElement('div');
+                stepDiv.className = 'flow-step';
+                stepDiv.id = 'flow-step-' + step.id;
+                stepDiv.innerHTML = `
+                    <div class="flow-step-circle"><i class="fas ${step.icon}"></i></div>
+                    <div class="flow-step-label">${step.label}</div>
+                `;
+                flowIndicator.appendChild(stepDiv);
+
+                // Connector (except after last)
+                if (i < flowSteps.length - 1) {
+                    const connector = document.createElement('div');
+                    connector.className = 'flow-step-connector';
+                    connector.id = 'flow-connector-' + step.id;
+                    flowIndicator.appendChild(connector);
+                }
+            });
+        }
+
+        function updateFlowIndicator() {
+            // Build a mapping of step IDs in order
+            const stepIds = steps.map(function(s) { return s.id; });
+            const allIds = ['packet', 'spd', 'decision', 'sad', 'encrypt', 'send'];
+
+            allIds.forEach(function(id) {
+                const el = document.getElementById('flow-step-' + id);
+                if (!el) return;
+
+                // Remove all state classes
+                el.className = 'flow-step';
+
+                const posInSteps = stepIds.indexOf(id);
+                const posInAll = allIds.indexOf(id);
+
+                if (posInSteps === -1) {
+                    // Not used in this simulation path
+                    el.classList.add('skipped');
+                } else if (posInSteps < stepIndex) {
+                    // Already completed
+                    el.classList.add('completed');
+                } else if (posInSteps === stepIndex) {
+                    // Currently active
+                    el.classList.add('active');
+                }
+                // else: future step, default style
+
+                // Mark the final step with result color
+                if (posInSteps === stepIds.length - 1 && stepIndex >= stepIds.length - 1) {
+                    el.classList.remove('active');
+                    const lastStep = steps[steps.length - 1];
+                    if (lastStep.id === 'send_secure') el.classList.add('result-secure');
+                    else if (lastStep.id === 'send_allow') el.classList.add('result-allow');
+                    else if (lastStep.id === 'blocked') el.classList.add('result-block');
+                    else if (lastStep.id === 'no_rule') el.classList.add('result-block');
+                    else el.classList.add('completed');
+                }
+            });
+
+            // Update connectors
+            allIds.forEach(function(id, i) {
+                if (i >= allIds.length - 1) return;
+                const conn = document.getElementById('flow-connector-' + id);
+                if (!conn) return;
+
+                conn.className = 'flow-step-connector';
+
+                const thisPos = stepIds.indexOf(id);
+                const nextId = allIds[i + 1];
+                const nextPos = stepIds.indexOf(nextId);
+
+                // Connector is completed if both this and next are in steps and both completed
+                if (thisPos !== -1 && nextPos !== -1 && thisPos < stepIndex && nextPos <= stepIndex) {
+                    conn.classList.add('completed');
+                } else if (thisPos === -1 || nextPos === -1) {
+                    conn.classList.add('skipped');
+                }
+            });
+        }
+
+        /* ============================================================
+         *  DETAIL CARD UPDATES
+         * ============================================================ */
+        function showDetail(html, statusClass) {
+            idleMessage.style.display = 'none';
+            detailContent.style.display = 'block';
+            detailContent.innerHTML = html;
+            detailCard.className = 'detail-card has-content ' + (statusClass || 'status-accent');
+        }
+
+        function clearDetail() {
+            idleMessage.style.display = 'flex';
+            detailContent.style.display = 'none';
+            detailCard.className = 'detail-card';
+        }
+
+        /* ============================================================
+         *  LOG CONSOLE
+         * ============================================================ */
+        function clearLog() {
+            logConsole.innerHTML = '<div class="log-empty">Waiting for simulation to start...</div>';
+            logCount = 0;
+        }
+
+        function addLog(message, type) {
+            // Remove empty message on first log
+            const empty = logConsole.querySelector('.log-empty');
+            if (empty) empty.remove();
+
+            logCount++;
+            const iconMap = {
+                'info': 'fa-circle-info',
+                'success': 'fa-circle-check',
+                'warning': 'fa-triangle-exclamation',
+                'error': 'fa-circle-xmark'
+            };
+
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `
+                <span class="log-step-num">#${logCount}</span>
+                <div class="log-icon ${type}"><i class="fas ${iconMap[type] || iconMap['info']}"></i></div>
+                <span class="log-text">${message}</span>
+            `;
+            logConsole.appendChild(entry);
+
+            // Auto-scroll to bottom
+            logConsole.scrollTop = logConsole.scrollHeight;
+        }
+
+        /* ============================================================
+         *  HIGHLIGHT FUNCTIONS
+         * ============================================================ */
+        function highlightSPDRow(ip) {
+            clearAllHighlights();
+            const rows = spdTableBody.querySelectorAll('tr');
+            rows.forEach(function(row) {
+                if (row.getAttribute('data-ip') === ip) {
+                    row.classList.add('highlight-row', 'glow-protect');
+                }
+            });
+            spdPanel.classList.add('active-panel');
+            arrowToSpd.classList.add('active');
+        }
+
+        function highlightSADRow(ip) {
+            const rows = sadTableBody.querySelectorAll('tr');
+            rows.forEach(function(row) {
+                if (row.getAttribute('data-ip') === ip) {
+                    row.classList.add('highlight-row-sad', 'glow-info');
+                }
+            });
+            sadPanel.classList.add('active-panel');
+            arrowToSad.classList.add('active');
+        }
+
+        function clearAllHighlights() {
+            // Clear SPD highlights
+            spdTableBody.querySelectorAll('tr').forEach(function(row) {
+                row.classList.remove('highlight-row', 'glow-protect');
+            });
+            spdPanel.classList.remove('active-panel');
+            arrowToSpd.classList.remove('active');
+
+            // Clear SAD highlights
+            sadTableBody.querySelectorAll('tr').forEach(function(row) {
+                row.classList.remove('highlight-row-sad', 'glow-info');
+            });
+            sadPanel.classList.remove('active-panel');
+            arrowToSad.classList.remove('active');
+        }
+
+        /* ============================================================
+         *  TOAST NOTIFICATIONS
+         * ============================================================ */
+        function showToast(message, type) {
+            type = type || 'error';
+            const toast = document.createElement('div');
+            toast.className = 'toast ' + type;
+            const icon = type === 'error' ? 'fa-circle-xmark' : 'fa-circle-check';
+            toast.innerHTML = `<i class="fas ${icon}"></i> ${message}`;
+            toastContainer.appendChild(toast);
+
+            // Remove after animation
+            setTimeout(function() {
+                if (toast.parentNode) toast.remove();
+            }, 3000);
+        }
+
+        /* ============================================================
+         *  VALIDATION
+         * ============================================================ */
+        function validateInputs() {
+            let valid = true;
+            const ip = destIpInput.value.trim();
+            const data = dataInput.value.trim();
+
+            // Validate IP (simple check: non-empty, looks like IP)
+            if (!ip) {
+                ipError.textContent = 'Please enter a destination IP';
+                ipError.classList.add('visible');
+                valid = false;
+            } else if (!/^[\d.]+$/.test(ip)) {
+                ipError.textContent = 'IP should contain only digits and dots';
+                ipError.classList.add('visible');
+                valid = false;
+            } else {
+                ipError.classList.remove('visible');
+            }
+
+            // Validate data
+            if (!data) {
+                dataError.textContent = 'Please enter some packet data';
+                dataError.classList.add('visible');
+                valid = false;
+            } else {
+                dataError.classList.remove('visible');
+            }
+
+            return valid;
+        }
+
+        /* ============================================================
+         *  FAKE ENCRYPTION (Simulated Only)
+         * ============================================================ */
+        function fakeEncrypt(text) {
+            // Converts each character to a fake encrypted form
+            // using character code shifting + random hex + special chars
+            const specialChars = ['!', '@', '#', '$', '%', '&', '*', '+'];
+            let result = '';
+            for (let i = 0; i < text.length; i++) {
+                const code = text.charCodeAt(i);
+                // Shift the character code and convert to hex
+                const shifted = code + 7 + Math.floor(Math.random() * 12);
+                const hex = shifted.toString(16).toUpperCase().padStart(2, '0');
+                result += hex;
+                // Occasionally insert a special character for visual effect
+                if (i < text.length - 1 && Math.random() > 0.45) {
+                    result += specialChars[Math.floor(Math.random() * specialChars.length)];
+                }
+            }
+            return result;
+        }
+
+        /* ============================================================
+         *  SIMULATION CONTROL: START
+         * ============================================================ */
+        function startSimulation() {
+            if (simulationState !== 'idle') return;
+
+            // Validate inputs
+            if (!validateInputs()) return;
+
+            // Read inputs
+            destIP = destIpInput.value.trim();
+            dataText = dataInput.value.trim();
+
+            // Build initial steps (always present)
+            steps = [
+                { id: 'packet', type: 'packet_created' },
+                { id: 'spd', type: 'check_spd' }
+            ];
+
+            stepIndex = -1;
+            simulationState = 'running';
+            encryptedData = '';
+            showEncrypted = false;
+
+            // Disable inputs
+            destIpInput.disabled = true;
+            dataInput.disabled = true;
+
+            // Update button states
+            btnStart.disabled = true;
+            btnNext.disabled = false;
+            btnReset.disabled = false;
+
+            // Clear previous state
+            clearLog();
+            clearDetail();
+            clearAllHighlights();
+
+            // Re-render flow indicator with default steps
+            renderFlowIndicator(getDefaultFlowSteps());
+            updateFlowIndicator();
+
+            // Log start
+            addLog('Simulation started for packet to <strong>' + destIP + '</strong>', 'info');
+        }
+
+        /* ============================================================
+         *  SIMULATION CONTROL: NEXT STEP
+         * ============================================================ */
+        function nextStep() {
+            if (simulationState !== 'running') return;
+
+            stepIndex++;
+
+            // If we've gone past all steps, stop
+            if (stepIndex >= steps.length) {
+                simulationState = 'complete';
+                btnNext.disabled = true;
+                return;
+            }
+
+            const currentStep = steps[stepIndex];
+
+            // Execute the current step
+            switch (currentStep.type) {
+
+                /* --- STEP: Packet Created --- */
+                case 'packet_created':
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--accent-dim);color:var(--accent);">
+                                <i class="fas fa-envelope"></i>
+                            </div>
+                            Packet Created
+                        </div>
+                        <div class="detail-body">
+                            <div class="data-row">
+                                <span class="data-label">Destination:</span>
+                                <span class="data-value">${destIP}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Payload:</span>
+                                <span class="data-value">${dataText}</span>
+                            </div>
+                        </div>
+                    `, 'status-accent');
+                    addLog('Packet created &mdash; Destination: <strong>' + destIP + '</strong>, Data: <strong>"' + dataText + '"</strong>', 'info');
+                    break;
+
+                /* --- STEP: Check SPD --- */
+                case 'check_spd':
+                    clearAllHighlights();
+                    highlightSPDRow(destIP);
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--protect-dim);color:var(--protect);">
+                                <i class="fas fa-shield-halved"></i>
+                            </div>
+                            Checking SPD Rules...
+                        </div>
+                        <div class="detail-body">
+                            Looking up <strong>${destIP}</strong> in the Security Policy Database...
+                        </div>
+                    `, 'status-protect');
+                    addLog('Checking SPD rules for <strong>' + destIP + '</strong>...', 'warning');
+
+                    // Determine the action and build remaining steps
+                    spdAction = SPD[destIP];
+
+                    if (!spdAction) {
+                        // No matching rule
+                        steps.push(
+                            { id: 'decision', type: 'spd_decision' },
+                            { id: 'no_rule', type: 'no_rule' }
+                        );
+                    } else if (spdAction === 'PROTECT') {
+                        steps.push(
+                            { id: 'decision', type: 'spd_decision' },
+                            { id: 'sad', type: 'fetch_sad' },
+                            { id: 'encrypt', type: 'encrypt' },
+                            { id: 'send', type: 'send_secure' }
+                        );
+                    } else if (spdAction === 'ALLOW') {
+                        steps.push(
+                            { id: 'decision', type: 'spd_decision' },
+                            { id: 'send', type: 'send_allow' }
+                        );
+                    } else if (spdAction === 'BLOCK') {
+                        steps.push(
+                            { id: 'decision', type: 'spd_decision' },
+                            { id: 'blocked', type: 'blocked' }
+                        );
+                    }
+
+                    // Re-render flow indicator now that we know the full path
+                    renderFlowIndicator(getDefaultFlowSteps());
+                    break;
+
+                /* --- STEP: SPD Decision --- */
+                case 'spd_decision':
+                    if (!spdAction) {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                    <i class="fas fa-circle-xmark"></i>
+                                </div>
+                                No Matching Rule
+                            </div>
+                            <div class="detail-body">
+                                No SPD entry found for <strong>${destIP}</strong>.<br>
+                                Default policy: <span class="badge badge-block" style="margin-top:4px;">BLOCK</span>
+                            </div>
+                        `, 'status-block');
+                        addLog('No matching SPD rule for <strong>' + destIP + '</strong> &mdash; defaulting to BLOCK', 'error');
+                    } else if (spdAction === 'PROTECT') {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--protect-dim);color:var(--protect);">
+                                    <i class="fas fa-shield-halved"></i>
+                                </div>
+                                SPD Decision: PROTECT
+                            </div>
+                            <div class="detail-body">
+                                Action for <strong>${destIP}</strong> is <span class="badge badge-protect" style="margin:4px 0;">PROTECT</span><br>
+                                Packet requires encryption. Fetching SAD entry...
+                            </div>
+                        `, 'status-protect');
+                        addLog('SPD decision: <strong>PROTECT</strong> &mdash; encryption required', 'warning');
+                    } else if (spdAction === 'ALLOW') {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--allow-dim);color:var(--allow);">
+                                    <i class="fas fa-circle-check"></i>
+                                </div>
+                                SPD Decision: ALLOW
+                            </div>
+                            <div class="detail-body">
+                                Action for <strong>${destIP}</strong> is <span class="badge badge-allow" style="margin:4px 0;">ALLOW</span><br>
+                                Packet will be sent without encryption.
+                            </div>
+                        `, 'status-allow');
+                        addLog('SPD decision: <strong>ALLOW</strong> &mdash; no encryption needed', 'success');
+                    } else if (spdAction === 'BLOCK') {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                    <i class="fas fa-ban"></i>
+                                </div>
+                                SPD Decision: BLOCK
+                            </div>
+                            <div class="detail-body">
+                                Action for <strong>${destIP}</strong> is <span class="badge badge-block" style="margin:4px 0;">BLOCK</span><br>
+                                Packet will be dropped immediately.
+                            </div>
+                        `, 'status-block');
+                        addLog('SPD decision: <strong>BLOCK</strong> &mdash; packet will be dropped', 'error');
+                    }
+                    break;
+
+                /* --- STEP: Fetch SAD --- */
+                case 'fetch_sad':
+                    clearAllHighlights();
+                    highlightSADRow(destIP);
+                    sadEntry = SAD[destIP];
+
+                    if (sadEntry) {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--info-dim);color:var(--info);">
+                                    <i class="fas fa-key"></i>
+                                </div>
+                                Fetching SAD Entry...
+                            </div>
+                            <div class="detail-body">
+                                <div class="data-row">
+                                    <span class="data-label">Destination:</span>
+                                    <span class="data-value">${destIP}</span>
+                                </div>
+                                <div class="data-row">
+                                    <span class="data-label">Algorithm:</span>
+                                    <span class="data-value">${sadEntry.algo}</span>
+                                </div>
+                                <div class="data-row">
+                                    <span class="data-label">Key:</span>
+                                    <span class="data-value">${sadEntry.key}</span>
+                                </div>
+                            </div>
+                        `, 'status-info');
+                        addLog('SAD entry found &mdash; Algorithm: <strong>' + sadEntry.algo + '</strong>, Key: <strong>' + sadEntry.key + '</strong>', 'info');
+                    } else {
+                        showDetail(`
+                            <div class="detail-title">
+                                <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                    <i class="fas fa-circle-xmark"></i>
+                                </div>
+                                No SAD Entry Found
+                            </div>
+                            <div class="detail-body">
+                                No Security Association exists for <strong>${destIP}</strong>.<br>
+                                Cannot encrypt the packet. Operation failed.
+                            </div>
+                        `, 'status-block');
+                        addLog('No SAD entry found for <strong>' + destIP + '</strong> &mdash; cannot encrypt', 'error');
+
+                        // Replace the remaining steps with a failure
+                        steps = steps.slice(0, stepIndex + 1);
+                        steps.push({ id: 'send', type: 'no_sad_fail' });
+                        renderFlowIndicator(getDefaultFlowSteps());
+                    }
+                    break;
+
+                /* --- STEP: Encrypt --- */
+                case 'encrypt':
+                    // Generate fake encrypted data
+                    encryptedData = fakeEncrypt(dataText);
+                    const maskedData = showEncrypted ? encryptedData : '••••••••••••';
+
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--protect-dim);color:var(--protect);">
+                                <i class="fas fa-lock"></i>
+                            </div>
+                            Encrypting Data...
+                        </div>
+                        <div class="detail-body">
+                            <div class="encrypt-visual">
+                                <div class="encrypt-box original">${dataText}</div>
+                                <div class="encrypt-arrow-anim"><i class="fas fa-arrow-right"></i></div>
+                                <div class="encrypt-lock"><i class="fas fa-lock"></i></div>
+                                <div class="encrypt-arrow-anim"><i class="fas fa-arrow-right"></i></div>
+                                <div class="encrypt-box encrypted">${maskedData}</div>
+                            </div>
+                            <div class="data-row" style="margin-top:8px;">
+                                <span class="data-label">Algorithm:</span>
+                                <span class="data-value">${sadEntry.algo}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Key Used:</span>
+                                <span class="data-value">${sadEntry.key}</span>
+                            </div>
+                            <div class="toggle-row">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="toggleEncrypted" ${showEncrypted ? 'checked' : ''} onchange="toggleEncryptedData()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                                <span>Show encrypted data</span>
+                            </div>
+                        </div>
+                    `, 'status-protect');
+                    addLog('Data encrypted using <strong>' + sadEntry.algo + '</strong> with key <strong>' + sadEntry.key + '</strong>', 'warning');
+                    break;
+
+                /* --- STEP: Send Secure --- */
+                case 'send_secure':
+                    clearAllHighlights();
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--allow-dim);color:var(--allow);">
+                                <i class="fas fa-circle-check"></i>
+                            </div>
+                            Packet Sent Securely
+                        </div>
+                        <div class="detail-body">
+                            <div class="data-row">
+                                <span class="data-label">Destination:</span>
+                                <span class="data-value">${destIP}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Original:</span>
+                                <span class="data-value">${dataText}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Encrypted:</span>
+                                <span class="data-value encrypted">${showEncrypted ? encryptedData : '••••••••••••'}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Protection:</span>
+                                <span class="data-value"><span class="badge badge-protect">${sadEntry.algo}</span></span>
+                            </div>
+                        </div>
+                    `, 'status-allow');
+                    addLog('Packet sent securely to <strong>' + destIP + '</strong> via IPsec tunnel', 'success');
+                    simulationState = 'complete';
+                    btnNext.disabled = true;
+                    break;
+
+                /* --- STEP: Send Unprotected (ALLOW) --- */
+                case 'send_allow':
+                    clearAllHighlights();
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--allow-dim);color:var(--allow);">
+                                <i class="fas fa-circle-check"></i>
+                            </div>
+                            Packet Sent (Unprotected)
+                        </div>
+                        <div class="detail-body">
+                            <div class="data-row">
+                                <span class="data-label">Destination:</span>
+                                <span class="data-value">${destIP}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Data:</span>
+                                <span class="data-value">${dataText}</span>
+                            </div>
+                            <div class="data-row">
+                                <span class="data-label">Protection:</span>
+                                <span class="data-value"><span class="badge badge-allow">NONE</span></span>
+                            </div>
+                            <div style="margin-top:8px; font-size:12px; color:var(--text-muted); font-style:italic;">
+                                Packet was sent in plaintext as per SPD ALLOW policy.
+                            </div>
+                        </div>
+                    `, 'status-allow');
+                    addLog('Packet sent to <strong>' + destIP + '</strong> without encryption (ALLOW policy)', 'success');
+                    simulationState = 'complete';
+                    btnNext.disabled = true;
+                    break;
+
+                /* --- STEP: Blocked --- */
+                case 'blocked':
+                    clearAllHighlights();
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                <i class="fas fa-ban"></i>
+                            </div>
+                            Packet Blocked
+                        </div>
+                        <div class="detail-body">
+                            Packet to <strong>${destIP}</strong> was <span style="color:var(--block);font-weight:600;">blocked</span> by SPD policy.<br>
+                            The packet has been dropped and will not be delivered.
+                        </div>
+                    `, 'status-block');
+                    addLog('Packet to <strong>' + destIP + '</strong> was BLOCKED and dropped', 'error');
+                    simulationState = 'complete';
+                    btnNext.disabled = true;
+                    break;
+
+                /* --- STEP: No Rule Found --- */
+                case 'no_rule':
+                    clearAllHighlights();
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                <i class="fas fa-circle-xmark"></i>
+                            </div>
+                            Packet Dropped
+                        </div>
+                        <div class="detail-body">
+                            No SPD rule matches <strong>${destIP}</strong>.<br>
+                            Default deny policy applied &mdash; packet dropped.
+                        </div>
+                    `, 'status-block');
+                    addLog('No matching rule &mdash; packet dropped (default deny)', 'error');
+                    simulationState = 'complete';
+                    btnNext.disabled = true;
+                    break;
+
+                /* --- STEP: No SAD Entry (Failure) --- */
+                case 'no_sad_fail':
+                    clearAllHighlights();
+                    showDetail(`
+                        <div class="detail-title">
+                            <div class="detail-icon" style="background:var(--block-dim);color:var(--block);">
+                                <i class="fas fa-circle-xmark"></i>
+                            </div>
+                            Encryption Failed
+                        </div>
+                        <div class="detail-body">
+                            SPD requires PROTECT for <strong>${destIP}</strong>, but no SAD entry exists.<br>
+                            Cannot establish Security Association. Packet dropped.
+                        </div>
+                    `, 'status-block');
+                    addLog('Encryption failed &mdash; no SAD entry for <strong>' + destIP + '</strong>', 'error');
+                    simulationState = 'complete';
+                    btnNext.disabled = true;
+                    break;
+            }
+
+            // Update flow indicator to reflect current step
+            updateFlowIndicator();
+        }
+
+        /* ============================================================
+         *  TOGGLE ENCRYPTED DATA VISIBILITY
+         * ============================================================ */
+        function toggleEncryptedData() {
+            showEncrypted = !showEncrypted;
+            const masked = showEncrypted ? encryptedData : '••••••••••••';
+
+            // Update all encrypted data displays in the detail card
+            const encryptedBoxes = detailContent.querySelectorAll('.encrypt-box.encrypted');
+            encryptedBoxes.forEach(function(box) {
+                box.textContent = masked;
+            });
+
+            const encryptedValues = detailContent.querySelectorAll('.data-value.encrypted');
+            encryptedValues.forEach(function(val) {
+                val.textContent = masked;
+            });
+        }
+
+        /* ============================================================
+         *  SIMULATION CONTROL: RESET
+         * ============================================================ */
+        function resetSimulation() {
+            simulationState = 'idle';
+            steps = [];
+            stepIndex = -1;
+            destIP = '';
+            dataText = '';
+            encryptedData = '';
+            spdAction = '';
+            sadEntry = null;
+            showEncrypted = false;
+            logCount = 0;
+
+            // Re-enable inputs
+            destIpInput.disabled = false;
+            dataInput.disabled = false;
+
+            // Reset button states
+            btnStart.disabled = false;
+            btnNext.disabled = true;
+            btnReset.disabled = true;
+
+            // Clear errors
+            ipError.classList.remove('visible');
+            dataError.classList.remove('visible');
+
+            // Clear UI
+            clearDetail();
+            clearLog();
+            clearAllHighlights();
+            renderFlowIndicator(getDefaultFlowSteps());
+        }
+    </script>
+</body>
+</html>
